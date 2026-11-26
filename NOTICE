@@ -1,0 +1,3 @@
+Spaces Fold
+Based on the "spaces" mod shipped with Herdr 0.1.18 (https://github.com/herdrdev/herdr-app),
+licensed under the Apache License 2.0. Modified to fold worktree spaces under their main checkout.
