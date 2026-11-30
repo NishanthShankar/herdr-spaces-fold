@@ -390,6 +390,14 @@ export default class Spaces extends View {
         .child(button("pj-done", "Done", true, close)));
   }
 
+  // Forgets lost bots that aren't wanted back: their shells stay as they are.
+  dismiss(addresses, cx) {
+    for (const a of addresses) delete this.bots[a];
+    localStorage.setItem("bots", JSON.stringify(this.bots));
+    for (const [space, list] of this.dead) this.dead.set(space, list.filter((a) => !addresses.includes(a)));
+    cx.notify();
+  }
+
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
@@ -797,8 +805,9 @@ export default class Spaces extends View {
   reviveButton(id, lost, t) {
     return h_flex().id(id).flex_none().gap(3).px(4).h(20).rounded(4).items_center()
       .text_size(11).text_color(t.blocked).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(`Revive ${lost.length} bot${lost.length === 1 ? "" : "s"} that stopped (resumes ${lost.length === 1 ? "its" : "their"} last conversation)`)
+      .tooltip(`Click: revive ${lost.length} bot${lost.length === 1 ? "" : "s"} that stopped (resumes ${lost.length === 1 ? "its" : "their"} last conversation). Right-click: dismiss.`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.dismiss(lost, cx); })
       .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); this.pressed = null; this.over = null; this.revive(lost, cx); })
       .child(svg("mods/spaces-fold/revive.svg").size(11).flex_none())
       .child(String(lost.length));

@@ -37,7 +37,7 @@ Added:
 - A terminal is a lost bot when it has a record, now runs a shell, and its `pid` is not the recorded one. The same `pid` means someone quit the bot, and the record goes.
 - First run only: shells whose `status_ms` all fall within 3 seconds of the latest one (two or more) are taken as bots lost together, so a crash from before the mod was installed can be revived.
 - `sid` is the Claude Code session id, read from `~/.claude/sessions/<foreground pid>.json` every 30 seconds.
-- **Button.** A red 11px revive icon and a count on a top level space's row (its own bots and its worktrees') and on a project's row. A click runs `hc send <address> <command>` for each.
+- **Button.** A red 11px revive icon and a count on a top level space's row (its own bots and its worktrees') and on a project's row. A click runs `hc send <address> <command>` for each. A right-click dismisses them: their records are dropped and the shells stay as they are.
 - **Command.** Claude Code: its flags, then `--resume <sid>`. Without a `sid`: `-c`, or a bare `--resume` (the picker) when another bot shares the folder. Other agents: the recorded command again.
 
 ## Busy bots show through folds

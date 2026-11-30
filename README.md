@@ -7,7 +7,7 @@ Fold a repo's worktrees away in [Herdr](https://herdr.dev)'s Spaces sidebar. Cli
 It also adds:
 
 - **Projects.** Named groups of spaces, even from different repos. Create one with the folder button in the Spaces header, then tick its spaces or drag them onto it. A project folds like a repo does, and shows the favicon found in its spaces' repos (or an emoji or image you set).
-- **Revive.** When bots are lost to a crash, a reboot or a dead battery, their repo and project rows show a red count. One click resumes each bot in its own terminal.
+- **Revive.** When bots are lost to a crash, a reboot or a dead battery, their repo and project rows show a red count. One click resumes each bot in its own terminal, a right-click dismisses the count.
 - **Busy bots stay visible.** A space or worktree whose bot is working, waiting on you, or changed state in the last 10 minutes shows through a folded repo or project.
 
 ## Install
