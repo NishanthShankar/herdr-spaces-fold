@@ -819,9 +819,17 @@ export default class Spaces extends View {
     const lost = tops.flatMap((r) => r.group).flatMap((id) => this.dead.get(id) ?? []);
     const key = `project:${p.id}`;
     const edit = () => projectDialog({ mode: "spaces", id: p.id, heads: this.headList });
-    return h_flex().id(`project-${p.id}`).h(28).flex_none().pl(6).pr(8).gap(6).items_center().rounded(8)
-      .text_size(11.5).font_medium().text_color(t.muted).cursor_pointer()
-      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    // Its spaces' and their worktrees' most urgent state, said on the row while it is folded.
+    const inside = new Set(tops.flatMap((r) => r.group));
+    const URGENT = { blocked: 4, done: 3, working: 2 };
+    const state = spaces().filter((s) => inside.has(s.id)).reduce((m, s) => ((URGENT[s.status] ?? 0) > (URGENT[m] ?? 0) ? s.status : m), null);
+    const pic = this.icons[p.id]?.file;
+    const emoji = p.icon && !isPath(p.icon) ? p.icon : null;
+    // The row is the list's heading: taller than a space's, its name in bold, its icon where
+    // a space's avatar is, the chevron at the right like a repo's.
+    return h_flex().id(`project-${p.id}`).h(32).mt(4).flex_none().px(8).gap(9).items_center().rounded(8)
+      .text_size(13).font_semibold().text_color(t.foreground).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
       .when(this.pressed !== null && this.over === key, (el) => el.bg(t.selected))
       .tooltip(tops.length ? "Click to fold. Right-click to rename it or pick its spaces. Drop a space here to add it." : "Empty. Right-click to pick its spaces, or drop a space here.")
       .on_mouse_move((_e, cx) => {
@@ -838,12 +846,16 @@ export default class Spaces extends View {
         cx.notify();
       })
       .on_mouse_down("right", edit)
-      .child(svg(`mods/workspace-chrome/chevron-${p.shut ? "right" : "down"}.svg`).size(11).flex_none())
-      .when(Boolean(this.icons[p.id]?.file), (el) => el.child(image(this.icons[p.id].file).size(14).flex_none().rounded(3)))
-      .when(Boolean(p.icon) && !isPath(p.icon), (el) => el.child(div().flex_none().text_size(12).child(p.icon)))
+      .child(pic ? image(pic).size(18).flex_none().rounded(5)
+        : h_flex().size(18).flex_none().rounded(5).bg(t.raised).border_1().border_color(t.border).items_center().justify_center()
+          .child(emoji ? div().text_size(11).child(emoji) : svg("mods/workspace-chrome/folder.svg").size(11).text_color(t.muted)))
       .child(div().flex_1().min_w(0).truncate().child(p.name))
-      .when(p.shut || !tops.length, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(tops.length ? String(tops.length) : "empty")))
-      .when(lost.length > 0, (el) => el.child(this.reviveButton(`project-revive-${p.id}`, lost, t)));
+      .when(p.shut && state === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+      .when(p.shut && state === "done", (el) => el.child(div().size(7).mx(2).flex_none().rounded(4).bg(t.done)))
+      .when(p.shut && state === "blocked", (el) => el.child(div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!")))
+      .when(lost.length > 0, (el) => el.child(this.reviveButton(`project-revive-${p.id}`, lost, t)))
+      .when(p.shut || !tops.length, (el) => el.child(div().flex_none().text_size(11).font_normal().text_color(t.dim).child(tops.length ? String(tops.length) : "empty")))
+      .child(svg(`mods/workspace-chrome/chevron-${p.shut ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
   }
 
   row({ w, i, g, tree, kids, group, project }, t) {

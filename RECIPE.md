@@ -24,7 +24,7 @@ Added:
 ## Projects
 
 - **Header button.** A 26px folder-plus button in the Spaces header, before `+`. It opens a dialog for the project's name and icon, then a checklist of the top level spaces.
-- **Project row.** 28px, above its spaces: chevron, icon, name. Folded or empty, it shows its space count or "empty". Its spaces are indented 12px more, their worktrees under them as before.
+- **Project row.** 32px with 4px above it, the list's heading: an 18px icon where a space's avatar is (a neutral tile with a folder or the emoji when there is no image), the name in 13px semibold, the chevron at the right. Folded, it also shows its spaces' most urgent state (a spinner, a done dot, a red `!`) and its space count; empty, it says "empty". Its spaces are indented 12px more, their worktrees under them as before.
 - Click folds the project. Right-click opens the checklist, with Rename and Delete project (its spaces stay). Dropping a space on the row adds it. Dropping a top level space on a row outside the project takes it out, on a row of another project moves it there.
 - A space is in one project at most. Worktrees follow their main checkout's space.
 - A project's spaces are kept together in Herdr's real space order (`space.move`), where its first space is.
