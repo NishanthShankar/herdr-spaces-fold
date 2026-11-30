@@ -21,14 +21,38 @@ Added:
 - What is folded is remembered per repo (by its git common dir, with the machine) in the mod's `localStorage` key `worktrees.folded`, so it survives restarts. Repos that no longer have worktrees listed are dropped from it on the next fold click.
 - Everything else (click to switch, right-click menu, drag to reorder, machine groups, git refresh, the narrow rail) is unchanged from the shipped mod.
 
+## Projects
+
+- **Header button.** A 26px folder-plus button in the Spaces header, before `+`. It opens a dialog for the project's name and icon, then a checklist of the top level spaces.
+- **Project row.** 28px, above its spaces: chevron, icon, name. Folded or empty, it shows its space count or "empty". Its spaces are indented 12px more, their worktrees under them as before.
+- Click folds the project. Right-click opens the checklist, with Rename and Delete project (its spaces stay). Dropping a space on the row adds it. Dropping a top level space on a row outside the project takes it out, on a row of another project moves it there.
+- A space is in one project at most. Worktrees follow their main checkout's space.
+- A project's spaces are kept together in Herdr's real space order (`space.move`), where its first space is.
+- Projects live in the shared value `space.projects` as `[{ id, name, icon, spaces, shut }]`. Shared, not `localStorage`, because the dialogs are separate copies of the mod.
+- **Icon.** With no `icon`, the mod looks in its spaces' folders for `favicon*`, `icon*`, `apple-touch-icon*` or `logo*` (svg or png), favicons first, and copies the best one to `data/spaces-fold/icons/`. `icon` can be an emoji or an image file's path. No `.ico`, no fetching from a site.
+
+## Revive
+
+- A lost terminal (core crash, reboot) gets a new shell at the same address, and its command is not run again. Herdr has no flag for "this shell had a bot", so the mod keeps one: `localStorage` key `bots`, address to `{ pid, fg, argv, key, cwd, sid }`, written while a terminal runs an agent.
+- A terminal is a lost bot when it has a record, now runs a shell, and its `pid` is not the recorded one. The same `pid` means someone quit the bot, and the record goes.
+- First run only: shells whose `status_ms` all fall within 3 seconds of the latest one (two or more) are taken as bots lost together, so a crash from before the mod was installed can be revived.
+- `sid` is the Claude Code session id, read from `~/.claude/sessions/<foreground pid>.json` every 30 seconds.
+- **Button.** A red 11px revive icon and a count on a top level space's row (its own bots and its worktrees') and on a project's row. A click runs `hc send <address> <command>` for each.
+- **Command.** Claude Code: its flags, then `--resume <sid>`. Without a `sid`: `-c`, or a bare `--resume` (the picker) when another bot shares the folder. Other agents: the recorded command again.
+
+## Busy bots show through folds
+
+- A space is busy when one of its agents is `working` or `blocked`, or its `status_ms` is under 10 minutes old (`RECENT`). Checked every 2 seconds.
+- A busy space's row shows in a folded project, and a busy worktree's row under a folded repo, like the space you are in.
+
 ## Built from
 
 - A clone of the shipped `spaces` mod (`herdr-app do mod.clone '{"name":"spaces","as":"spaces-fold"}'`), `mods/spaces-fold/main.js` and `mod.json`.
 - In `ordered()`: each main checkout row gets `kids` (the count of its worktree rows). The full list is still used for `space.move` ordering; only the returned list drops worktree rows of folded repos (`r.tree && this.shut.has(r.g.repo) && !r.w.active`). `this.repos` keeps the repos that have worktrees listed.
 - `fold(repos, shut, cx)`: adds or removes repos from `this.shut`, prunes stale ones, writes `localStorage`, `cx.notify()`.
 - Row chevron: `on_mouse_down("left")` and `on_mouse_up("left")` both call `cx.stop_propagation()`, because the row selects and drags on mouse down/up, not on click.
-- Icons: the shipped `mods/workspace-chrome/chevron-down.svg` and `chevron-right.svg`.
-- Like the shipped mod, it runs `git` (via `exec`) in each space's folder and `hc machine ls`. No network, no files outside its own data.
+- Icons: the shipped `mods/workspace-chrome/chevron-down.svg`, `chevron-right.svg`, `folder-plus.svg` and `check.svg`, and the mod's own `revive.svg` (Lucide `rotate-ccw`).
+- Like the shipped mod, it runs `git` (via `exec`) in each space's folder and `hc machine ls`. Beyond that: `hc send` on Revive, a read of `~/.claude/sessions/`, and `sh`, `cp` and `sips` to find and copy a project's icon. No network.
 
 ## Watch out
 
@@ -43,4 +67,7 @@ Added:
 - The header chevron folds and unfolds all repos at once.
 - While in a worktree of a folded repo, that worktree's row stays visible.
 - Folds are still there after restarting Herdr.
+- A project can be made, filled, folded, renamed and deleted, and shows an icon.
+- After a reboot, rows with lost bots show a count, and a click brings the bots back.
+- A folded project still shows a space whose bot is working.
 - `herdr-app check mods/spaces-fold` passes and `herdr-app status` shows no errors.
