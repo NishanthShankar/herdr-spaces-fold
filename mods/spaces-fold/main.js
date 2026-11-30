@@ -673,21 +673,27 @@ export default class Spaces extends View {
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed) {
     const rows = this.ordered();
-    const draw = (r) => (r.head ? this.projectRow(r, t) : collapsed ? this.compact(r, t) : this.row(r, t));
+    // A line between projects, and between a project and the loose spaces around it.
+    const rule = () => div().h(1).flex_none().mx(8).my(7).bg(t.foreground + "38");
+    const draw = (r) => (r.rule ? rule() : r.head ? this.projectRow(r, t) : collapsed ? this.compact(r, t) : this.row(r, t));
     // A header before each project's rows; a folded one keeps only the space you are in
     // and the spaces or worktrees with a bot busy lately.
     // Projects with nothing listed anywhere head this computer's rows, to be filled.
     const projected = (mine, m) => {
       if (collapsed) return mine;
       const all = projects();
-      const items = all.filter((p) => m === null && !rows.some((r) => r.project === p.id)).map((p) => ({ head: p, members: [] }));
+      const items = all.filter((p) => m === null && !rows.some((r) => r.project === p.id))
+        .flatMap((p, n) => [...(n ? [{ rule: true }] : []), { head: p, members: [] }]);
       const seen = new Set();
+      let last = items.length ? "empty" : null; // the project the row above belongs to
       for (const r of mine) {
         const p = r.project && all.find((k) => k.id === r.project);
         if (p && !seen.has(p.id)) {
           seen.add(p.id);
+          if (items.length) items.push({ rule: true });
           items.push({ head: p, members: mine.filter((k) => k.project === p.id) });
-        }
+        } else if (!p && last) items.push({ rule: true });
+        last = p ? p.id : null;
         if (!p?.shut || r.w.active || this.recent.has(r.w.id)) items.push(r);
       }
       return items;
@@ -827,7 +833,7 @@ export default class Spaces extends View {
     const emoji = p.icon && !isPath(p.icon) ? p.icon : null;
     // The row is the list's heading: taller than a space's, its name in bold, its icon where
     // a space's avatar is, the chevron at the right like a repo's.
-    return h_flex().id(`project-${p.id}`).h(32).mt(4).flex_none().px(8).gap(9).items_center().rounded(8)
+    return h_flex().id(`project-${p.id}`).h(32).flex_none().px(8).gap(9).items_center().rounded(8)
       .text_size(13).font_semibold().text_color(t.foreground).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .when(this.pressed !== null && this.over === key, (el) => el.bg(t.selected))
