@@ -911,7 +911,11 @@ export default class Spaces extends View {
           // Dropped among another project's spaces (or outside any): a top row joins that project.
           const to = projectOf(this.heads.get(w.id) ?? w.id);
           if (this.heads.get(from) === from && projectOf(from) !== to) assign(from, to);
-        } else if (from === w.id) run("space.select", { id: w.id });
+        } else if (from === w.id) {
+          run("space.select", { id: w.id });
+          // Going to a space with folded worktrees shows them too; only the arrow hides them.
+          if (kids > 0 && this.shut.has(g.repo)) this.fold([g.repo], false, cx);
+        }
         cx.notify();
       })
       .on_mouse_down("right", () => this.menu(w))
