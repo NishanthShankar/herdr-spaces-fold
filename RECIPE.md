@@ -29,6 +29,7 @@ Added:
 - Click folds the project. Right-click opens the checklist, with Rename and Delete project (its spaces stay). Dropping a space on the row adds it. Dropping a top level space on a row outside the project takes it out, on a row of another project moves it there.
 - A space is in one project at most. Worktrees follow their main checkout's space.
 - A project's spaces are kept together in Herdr's real space order (`space.move`), where its first space is.
+- Dragging a project's row moves the whole project, with its spaces and worktrees, past other projects or loose spaces. An accent line shows where it lands. A press without a drag still folds it. Projects with no spaces stay at the top and reorder among themselves.
 - Projects live in the shared value `space.projects` as `[{ id, name, icon, spaces, shut }]`. Shared, not `localStorage`, because the dialogs are separate copies of the mod.
 - **Icon.** With no `icon`, the mod looks in its spaces' folders for `favicon*`, `icon*`, `apple-touch-icon*` or `logo*` (svg or png), favicons first, and copies the best one to `data/spaces-fold/icons/`. `icon` can be an emoji or an image file's path. No `.ico`, no fetching from a site.
 

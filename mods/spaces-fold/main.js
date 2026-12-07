@@ -102,10 +102,30 @@ function saveProjects(list) {
   const live = new Set(spaces().map((s) => s.id));
   setShared("space.projects", list.map((p) => ({ ...p, spaces: live.size ? p.spaces.filter((id) => id.includes("/") || live.has(id)) : p.spaces })));
 }
+const dropLine = (edge, t) => div().absolute().left(0).right(0).h(2).bg(t.accent)
+  .when(edge === "top", (el) => el.top(0)).when(edge === "bottom", (el) => el.bottom(0));
 const projectOf = (space) => projects().find((p) => p.spaces.includes(space))?.id ?? null;
 // Puts a space in project `id`, out of any other (null: out of all).
 function assign(space, id) {
   saveProjects(projects().map((p) => ({ ...p, spaces: p.id === id ? [...new Set([...p.spaces, space])] : p.spaces.filter((s) => s !== space) })));
+}
+// The space order with project `from` dropped on group `to` (a project, or a loose space with
+// its worktrees): before it when dragged up, after it when dragged down. `rows` is every space
+// in order as {id, key, machine}. Each machine's spaces only trade places among themselves.
+function moveGroup(rows, from, to, empty) {
+  const queues = new Map();
+  for (const m of new Set(rows.map((r) => r.machine))) {
+    const mine = rows.filter((r) => r.machine === m);
+    const moving = mine.filter((r) => r.key === from);
+    const rest = mine.filter((r) => r.key !== from);
+    const first = rest.findIndex((r) => r.key === to);
+    if (moving.length && first !== -1) {
+      const up = mine.findIndex((r) => r.key === to) < mine.findIndex((r) => r.key === from);
+      rest.splice(up ? first : rest.findLastIndex((r) => r.key === to) + 1, 0, ...moving);
+      queues.set(m, rest);
+    } else queues.set(m, empty && m === null ? [...moving, ...rest] : mine); // empty projects head the list
+  }
+  return rows.map((r) => queues.get(r.machine).shift().id);
 }
 // A project's icon: what its `icon` says (an emoji, or an image file's path), else the
 // favicon found in its spaces' repos. Images are copied to where the app can draw them from.
@@ -181,6 +201,9 @@ export default class Spaces extends View {
     this.born = {};
     this.pressed = null;
     this.over = null;
+    this.grab = null; // the project being dragged, as {key, moved}
+    this.wanted = null; // the space order a dropped project asked for, until Herdr has it
+    this.full = []; // every space in order, with the group it moves with
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
     this.machines = [];
@@ -637,6 +660,13 @@ export default class Spaces extends View {
       for (const k of blocks) if (side(k) === side(b)) out.push(...k.map((r) => ({ ...r, project: p })));
     }
     this.heads = new Map(blocks.flatMap((b) => b[0].group.map((id) => [id, b[0].w.id])));
+    if (this.wanted) {
+      const at = new Map(this.wanted.ids.map((id, n) => [id, n]));
+      // Spaces came or went, or Herdr never took the order: go by what it has.
+      if (Date.now() - this.wanted.at > 10000 || at.size !== out.length || !out.every((r) => at.has(r.w.id))) this.wanted = null;
+      else out.sort((x, y) => at.get(x.w.id) - at.get(y.w.id));
+    }
+    this.full = out.map((r) => ({ id: r.w.id, key: this.groupOf(r), machine: r.w.machine ?? null }));
     this.headList = blocks.map((b) => ({ id: b[0].w.id, name: b[0].w.name }));
     // Simulate the batch so later indexes include earlier moves. An attempted
     // write can lose a sync conflict: allow the echo to settle before retrying.
@@ -645,6 +675,7 @@ export default class Spaces extends View {
     const key = JSON.stringify([order, target, machines()]);
     if (order.every((id, i) => id === target[i])) {
       this.ordering = null;
+      this.wanted = null;
     } else if (this.ordering?.key !== key || this.orderingDue(Date.now())) {
       const moved = new Set();
       this.ordering = { key, at: Date.now(), machines: [] };
@@ -660,6 +691,59 @@ export default class Spaces extends View {
     this.repos = [...placed].filter((repo) => out.some((r) => r.tree && r.g.repo === repo));
     // A folded repo's worktrees hide, except the one you are in and those with a bot busy lately.
     return out.filter(r => this.shown.has(r.w.id) && !(r.tree && this.shut.has(r.g.repo) && !r.w.active && !this.recent.has(r.w.id)));
+  }
+
+  // What a row moves with when projects are dragged: its project, else its top space.
+  groupOf(r) {
+    if (r.rule) return null;
+    const p = r.head?.id ?? r.project;
+    return p ? `project:${p}` : this.heads.get(r.w.id) ?? r.w.id;
+  }
+
+  // A project is being dragged over group `key`. True when one is.
+  dragProject(e, key, cx) {
+    if (!this.grab) return false;
+    // Let go outside the list: no mouse up came.
+    if (e.pressed_button !== "left") { this.grab = null; this.over = null; cx.notify(); return true; }
+    if (key !== this.grab.key) this.grab.moved = true;
+    if (this.over !== key) { this.over = key; cx.notify(); }
+    return true;
+  }
+
+  // Ends a project's drag, moving it to where the line is. True when there was one.
+  dropProject(cx) {
+    const grab = this.grab, to = this.over;
+    if (!grab) return false;
+    this.grab = null;
+    this.over = null;
+    cx.notify();
+    if (!to || to === grab.key) return true;
+    const filled = (key) => this.full.some((r) => r.key === key);
+    if (filled(grab.key)) {
+      const ids = moveGroup(this.full, grab.key, to, !filled(to));
+      this.wanted = { ids, at: Date.now() }; // ordered() shows it and moves the spaces
+    } else if (!filled(to)) {
+      // Two empty projects: no spaces to go by, only the projects' own order.
+      const list = [...projects()];
+      const at = (key) => list.findIndex((p) => `project:${p.id}` === key);
+      const a = at(grab.key), b = at(to);
+      if (a !== -1 && b !== -1) { list.splice(b, 0, list.splice(a, 1)[0]); saveProjects(list); }
+    }
+    return true;
+  }
+
+  // Marks the row that shows where the dragged project would land.
+  markDrop(items) {
+    if (!this.grab || !this.over || this.over === this.grab.key) return items;
+    const keys = items.map((r) => this.groupOf(r));
+    const from = keys.indexOf(this.grab.key), to = keys.indexOf(this.over);
+    const filled = (key) => this.full.some((r) => r.key === key);
+    if (from === -1 || to === -1 || (!filled(this.grab.key) && filled(this.over))) return items;
+    const up = to < from;
+    // Dropped on an empty project, one with spaces lands below all the empty ones.
+    const at = !filled(this.over) && filled(this.grab.key) ? keys.findLastIndex((k) => k && !filled(k)) : up ? to : keys.lastIndexOf(this.over);
+    const edge = up && filled(this.over) === filled(this.grab.key) ? "top" : "bottom";
+    return items.map((r, n) => (n === at ? { ...r, mark: edge } : r));
   }
 
   fold(repos, shut, cx) {
@@ -696,7 +780,7 @@ export default class Spaces extends View {
         last = p ? p.id : null;
         if (!p?.shut || r.w.active || this.recent.has(r.w.id)) items.push(r);
       }
-      return items;
+      return this.markDrop(items);
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
@@ -814,13 +898,13 @@ export default class Spaces extends View {
       .tooltip(`Click: revive ${lost.length} bot${lost.length === 1 ? "" : "s"} that stopped (resumes ${lost.length === 1 ? "its" : "their"} last conversation). Right-click: dismiss.`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.dismiss(lost, cx); })
-      .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); this.pressed = null; this.over = null; this.revive(lost, cx); })
+      .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); if (this.dropProject(cx)) return; this.pressed = null; this.over = null; this.revive(lost, cx); })
       .child(svg("mods/spaces-fold/revive.svg").size(11).flex_none())
       .child(String(lost.length));
   }
 
-  // A project's header: click folds it, right-click edits it, a space dropped on it joins it.
-  projectRow({ head: p, members }, t) {
+  // A project's header: click folds it, dragging moves it, right-click edits it, a space dropped on it joins it.
+  projectRow({ head: p, members, mark }, t) {
     const tops = members.filter((r) => !r.tree);
     const lost = tops.flatMap((r) => r.group).flatMap((id) => this.dead.get(id) ?? []);
     const key = `project:${p.id}`;
@@ -833,21 +917,26 @@ export default class Spaces extends View {
     const emoji = p.icon && !isPath(p.icon) ? p.icon : null;
     // The row is the list's heading: taller than a space's, its name in bold, its icon where
     // a space's avatar is, the chevron at the right like a repo's.
-    return h_flex().id(`project-${p.id}`).h(32).flex_none().px(8).gap(9).items_center().rounded(8)
+    return h_flex().id(`project-${p.id}`).relative().h(32).flex_none().px(8).gap(9).items_center().rounded(8)
       .text_size(13).font_semibold().text_color(t.foreground).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .when(this.pressed !== null && this.over === key, (el) => el.bg(t.selected))
-      .tooltip(tops.length ? "Click to fold. Right-click to rename it or pick its spaces. Drop a space here to add it." : "Empty. Right-click to pick its spaces, or drop a space here.")
-      .on_mouse_move((_e, cx) => {
+      .when(this.grab?.key === key && this.grab.moved, (el) => el.opacity(0.5))
+      .when(Boolean(mark), (el) => el.child(dropLine(mark, t)))
+      .tooltip(tops.length ? "Click to fold. Drag to move. Right-click to rename it or pick its spaces. Drop a space here to add it." : "Empty. Right-click to pick its spaces, or drop a space here.")
+      .on_mouse_down("left", () => { this.pressed = null; this.over = null; this.grab = { key, moved: false }; })
+      .on_mouse_move((e, cx) => {
+        if (this.dragProject(e, key, cx)) return;
         if (this.pressed !== null && this.over !== key) { this.over = key; cx.notify(); }
       })
       .on_mouse_up("left", (_e, cx) => {
+        const click = this.grab?.key === key && !this.grab.moved;
         const from = this.pressed;
+        if (!this.dropProject(cx)) this.over = null;
         this.pressed = null;
-        this.over = null;
         const top = from === null ? null : this.heads.get(from);
-        if (top) assign(top, p.id);
-        else if (from === null) saveProjects(projects().map((k) => (k.id === p.id ? { ...k, shut: !p.shut } : k)));
+        if (top) { this.wanted = null; assign(top, p.id); }
+        else if (click) saveProjects(projects().map((k) => (k.id === p.id ? { ...k, shut: !p.shut } : k)));
         cx.stop_propagation();
         cx.notify();
       })
@@ -864,7 +953,7 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/chevron-${p.shut ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
   }
 
-  row({ w, i, g, tree, kids, group, project }, t) {
+  row({ w, i, g, tree, kids, group, project, mark }, t) {
     const lost = (group ?? []).flatMap((id) => this.dead.get(id) ?? []);
     const on = w.active;
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
@@ -888,11 +977,14 @@ export default class Spaces extends View {
           .when(fromIndex < i, line => line.bottom(0))
           .when(fromIndex > i, line => line.top(0)),
       ))
+      .when(Boolean(mark), (el) => el.child(dropLine(mark, t)))
       .on_mouse_down("left", () => {
+        this.grab = null;
         this.pressed = w.id;
         this.over = w.id;
       })
-      .on_mouse_move((_e, cx) => {
+      .on_mouse_move((e, cx) => {
+        if (this.dragProject(e, this.groupOf({ w, project }), cx)) return;
         const source = spaces().find(s => s.id === this.pressed);
         const over = source && (source.machine ?? null) === (w.machine ?? null) ? w.id : null;
         if (this.pressed !== null && this.over !== over) {
@@ -901,11 +993,13 @@ export default class Spaces extends View {
         }
       })
       .on_mouse_up("left", (_e, cx) => {
+        if (this.dropProject(cx)) return;
         const from = this.pressed;
         const over = this.over;
         this.pressed = null;
         this.over = null;
         if (from !== null && over === w.id && from !== w.id) {
+          this.wanted = null;
           const index = spaces().findIndex(s => s.id === w.id);
           if (index !== -1) run("space.move", { id: from, index: index + 1 });
           // Dropped among another project's spaces (or outside any): a top row joins that project.
@@ -934,7 +1028,7 @@ export default class Spaces extends View {
               .text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
               .tooltip(shut ? `Show ${kids} worktree${kids === 1 ? "" : "s"}` : "Hide worktrees")
               .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-              .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); this.pressed = null; this.over = null; this.fold([g.repo], !shut, cx); })
+              .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); if (this.dropProject(cx)) return; this.pressed = null; this.over = null; this.fold([g.repo], !shut, cx); })
               .when(shut, (el) => el.child(String(kids)))
               .child(svg(`mods/workspace-chrome/chevron-${shut ? "right" : "down"}.svg`).size(11).flex_none()));
           }),
@@ -1004,7 +1098,8 @@ export default class Spaces extends View {
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
-        .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
+        // On a divider or below the rows, a dragged project still lands where the line is.
+        .on_mouse_up("left", (_e, cx) => { this.dropProject(cx); this.pressed = null; cx.notify(); })
         .children(list));
   }
 }
